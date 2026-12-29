@@ -79,3 +79,22 @@
   .app.dark .sidebar{background:linear-gradient(180deg,#111a32,#0b1225)}
   .app.dark .main{background:transparent}
 }
+
+/* Search discovery layout and light-theme source tiles */
+.quick-tile{border-radius:14px;padding:17px;min-height:174px}
+.tile-paper{background:#f1edff}
+.tile-discover{background:#eaf6f0}
+.tile-nori{background:#fff3e8}
+.search-row{margin-top:16px;align-items:center}
+.search-row .field{min-width:0;flex:1}
+.search-actions{margin-top:12px;flex-wrap:wrap}
+.search-actions .btn{display:inline-flex;align-items:center;gap:7px;text-decoration:none}
+.app.dark .search-actions .btn{color:#ded7ff}
+.app.dark .search-actions .btn.ghost{color:#c4cbe0}
+@media(max-width:560px){
+  .search-row{flex-wrap:wrap}
+  .search-row .field{flex-basis:calc(100% - 34px)}
+  .search-row>.btn{width:100%}
+  .search-actions{align-items:stretch}
+  .search-actions .btn{justify-content:center}
+}
