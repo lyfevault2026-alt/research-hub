@@ -1,0 +1,19 @@
+
+create index if not exists ai_conversations_project_id_idx on public.ai_conversations(project_id);
+create index if not exists ai_messages_owner_id_idx on public.ai_messages(owner_id);
+create index if not exists citations_document_id_idx on public.citations(document_id);
+create index if not exists citations_owner_id_idx on public.citations(owner_id);
+create index if not exists citations_source_id_idx on public.citations(source_id);
+create index if not exists daily_logs_owner_id_idx on public.daily_logs(owner_id);
+create index if not exists daily_logs_project_id_idx on public.daily_logs(project_id);
+create index if not exists document_versions_document_id_idx on public.document_versions(document_id);
+create index if not exists document_versions_owner_id_idx on public.document_versions(owner_id);
+create index if not exists documents_project_id_idx on public.documents(project_id);
+create index if not exists glossary_terms_owner_id_idx on public.glossary_terms(owner_id);
+create index if not exists notes_project_id_idx on public.notes(project_id);
+create index if not exists project_invitations_inviter_id_idx on public.project_invitations(inviter_id);
+create index if not exists project_join_requests_requester_id_idx on public.project_join_requests(requester_id);
+create index if not exists project_members_user_id_idx on public.project_members(user_id);
+create index if not exists project_sources_added_by_idx on public.project_sources(added_by);
+create index if not exists project_sources_source_id_idx on public.project_sources(source_id);
+create index if not exists tasks_project_id_idx on public.tasks(project_id);
