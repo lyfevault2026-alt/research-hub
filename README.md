@@ -1,27 +1,31 @@
 # Research Hub
 
-Research Hub is a cross-disciplinary research workspace. The Supabase backend for this project is maintained as SQL migrations in `supabase/migrations/`.
+Research Hub is a cross-disciplinary research workspace built around Next.js, TypeScript, Supabase, and Vercel.
 
-## Backend
+## Supabase backend
 
-- Supabase project: `yvkhdlnhvllukidbikxo` (Asia-Pacific / Mumbai region)
+- Project: `research-hub`
+- Region: `ap-south-1`
 - Database: PostgreSQL
-- Migrations: 18 migrations recovered from the live project's migration history.
-- Data safety: migrations define schema, indexes, row-level security policies, storage rules, and collaboration permissions. They do not include user records or credentials.
+- Applied migration history: 18 SQL files in [`supabase/migrations/`](supabase/migrations/)
+- Generated TypeScript schema: [`src/lib/database.types.ts`](src/lib/database.types.ts)
 
-## Connect this repository to Supabase
+The migration files are the database change history, including schema, indexes, row-level security, storage access, and collaboration permissions. Do not replay these migrations against the already-initialized production project as a fresh install.
 
-The Supabase GitHub integration requires an account-level GitHub authorization in the Supabase Dashboard. This repository is prepared with the migration history, but the OAuth authorization and final project-to-repository selection must be approved by the account owner.
+Regenerate the TypeScript definitions after schema changes:
 
-1. Open the Research Hub project in the Supabase Dashboard.
-2. Go to **Project Settings → Integrations → GitHub Integration**.
-3. Choose **Authorize GitHub**, approve Supabase in GitHub, and return to Supabase.
-4. Select `lyfevault2026-alt/research-hub`.
-5. Set the working directory to `.` (the `supabase/` folder is at the repository root).
-6. Enable the integration. Only enable automatic production deployment after reviewing the migration history and confirming the production branch.
+```bash
+npx supabase gen types typescript --project-id YOUR_PROJECT_REF --schema public > src/lib/database.types.ts
+```
 
-Official guide: https://supabase.com/docs/guides/deployment/branching/github-integration
+## GitHub integration
 
-## Important
+The repository is public. Supabase's GitHub OAuth authorization and project-to-repository binding are separate account-level settings; they cannot be completed through the available database-management connection. Once authorized in the Supabase dashboard, select this repository and use the repository root as the working directory.
 
-The migration files document the existing Supabase database. They are not a copy of the web application's source code. The Next.js frontend and its Vercel deployment still need to be added to this repository separately. Do not run the recovered migrations against the already-initialized production database as a fresh install; they are historical migrations and are already applied there.
+## Application recovery
+
+The original Next.js source was not fully present in the repository when recovery began. The current live Vercel deployment is being preserved while its frontend source is recovered or reconstructed. Do not replace production until a complete build has passed checks.
+
+## Security
+
+Never commit service-role keys, access tokens, passwords, or private environment files. Keep server-only secrets in the hosting provider's environment settings.
