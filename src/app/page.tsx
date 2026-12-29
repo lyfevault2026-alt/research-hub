@@ -148,7 +148,8 @@ export default function Home() {
   async function loadCollaborators(id:string){
     if(!supabase)return;const {data,error}=await supabase.from("project_members").select("user_id,role,profiles(username,display_name)").eq("project_id",id);
     if(!error)setCollaborators(data||[]);
-  }\n  async function addTerm(){
+  }
+  async function addTerm(){
     if(!supabase||!session?.user||!term.trim()||!definition.trim())return;
     const {error}=await supabase.from("glossary_terms").insert({owner_id:session.user.id,term,definition,discipline});
     setNotice(error?.message||"Term added.");setTerm("");setDefinition("");loadAll();
