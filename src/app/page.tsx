@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import {
+  Activity, BookOpen, Bookmark, CheckSquare, ChevronRight, Compass, FileText,
+  FolderKanban, GraduationCap, Library, LogOut, Menu, MessageCircle, Moon,
+  Plus, Search, Send, Settings, Sparkles, Sun, StickyNote, Target, Trash2,
+  Users, X
+} from "lucide-react";
+
+type Section = "Dashboard" | "Explore Research" | "My Library" | "Projects" | "Paper Writing Studio" | "Notes Studio" | "Daily Log" | "Tasks" | "Dictionary" | "Nori AI" | "Settings";
+type Project = {id:string;title:string;description:string|null;discipline:string|null;visibility:string};
+type Note = {id:string;title:string;content:string;tags:string[];pinned:boolean};
+type Task = {id:string;title:string;description:string|null;completed:boolean;due_at:string|null};
+type Paper = {id:string;title:string;content:unknown;discipline:string|null;template:string|null};
+
+const nav: {name:Section;icon:typeof Activity}[] = [
+  {name:"Dashboard",icon:Activity},{name:"Explore Research",icon:Compass},{name:"My Library",icon:Library},
+  {name:"Projects",icon:FolderKanban},{name:"Paper Writing Studio",icon:FileText},{name:"Notes Studio",icon:StickyNote},
+  {name:"Daily Log",icon:BookOpen},{name:"Tasks",icon:CheckSquare},{name:"Dictionary",icon:GraduationCap},
+  {name:"Nori AI",icon:MessageCircle},{name:"Settings",icon:Settings}
+];
+
+export default function Home() {
+  const [section,setSection]=useState<Section>("Dashboard");
+  const [session,setSession]=useState<any>(null);
+  const [email,setEmail]=useState("");
+  const [password,setPassword]=useState("");
+  const [authMode,setAuthMode]=useState<"in"|"up">("in");
+  const [busy,setBusy]=useState(false);
+  const [dark,setDark]=useState(false);
+  const [projects,setProjects]=useState<Project[]>([]);
+  const [notes,setNotes]=useState<Note[]>([]);
+  const [tasks,setTasks]=useState<Task[]>([]);
+  const [papers,setPapers]=useState<Paper[]>([]);
+  const [activePaper,setActivePaper]=useState<Paper|null>(null);
+  const [notice,setNotice]=useState("");
+  const [projectTitle,setProjectTitle]=useState("");
+  const [discipline,setDiscipline]=useState("Theoretical Physics");
+  const [noteTitle,setNoteTitle]=useState("");
+  const [noteContent,setNoteContent]=useState("");
+  const [taskTitle,setTaskTitle]=useState("");
+  const [query,setQuery]=useState("");
+  const [results,setResults]=useState<any[]>([]);
+  const [chatInput,setChatInput]=useState("");
+  const [chat,setChat]=useState<{role:string;content:string}[]>([{role:"assistant",content:"Hi! I'm Nori, your research companion. What are you curious about today?"}]);
+  const [logText,setLogText]=useState("");
+  const [term,setTerm]=useState("");
+  const [definition,setDefinition]=useState("");
+  const [glossary,setGlossary]=useState<any[]>([]);
+  const [mobileOpen,setMobileOpen]=useState(false);
+
+  useEffect(()=>{
+    if(!supabase) return;
+    supabase.auth.getSession().then(({data})=>setSession(data.session));
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,s)=>setSession(s));
+    return ()=>subscription.unsubscribe();
+  },[]);
+  useEffect(()=>{
+    if(session?.user) loadAll();
+    else {setProjects([]);setNotes([]);setTasks([]);setPapers([]);setGlossary([]);}
+  },[session?.user?.id]);
+  async function loadAll(){
+    if(!supabase||!session?.user) return;
+    const uid=session.user.id;
+    const [p,n,t,d,g]=await Promise.all([
+      supabase.from("projects").select("id,title,description,discipline,visibility").order("updated_at",{ascending:false}),
+      supabase.from("notes").select("id,title,content,tags,pinned").eq("owner_id",uid).order("pinned",{ascending:false}).order("updated_at",{ascending:false}),
+      supabase.from("tasks").select("id,title,description,completed,due_at").eq("owner_id",uid).order("created_at",{ascending:false}),
+      supabase.from("documents").select("id,title,content,discipline,template").eq("owner_id",uid).order("updated_at",{ascending:false}),
+      supabase.from("glossary_terms").select("*").eq("owner_id",uid).order("created_at",{ascending:false})
+    ]);
+    if(p.data)setProjects(p.data as Project[]);if(n.data)setNotes(n.data as Note[]);if(t.data)setTasks(t.data as Task[]);if(d.data){setPapers(d.data as Paper[]);if(!activePaper&&d.data.length)setActivePaper(d.data[0] as Paper);}if(g.data)setGlossary(g.data);
+  }
+  async function authenticate(){
+    if(!supabase){setNotice("Add the Supabase URL and publishable key to the Vercel environment variables.");return;}
+    setBusy(true);setNotice("");
+    const r=authMode==="in"?await supabase.auth.signInWithPassword({email,password}):await supabase.auth.signUp({email,password});
+    setBusy(false);setNotice(r.error?.message||(authMode==="up"?"Account created. Check your email if confirmation is enabled.":"Signed in."));
+  }
+  async function signOut(){await supabase?.auth.signOut();setSession(null);}
+  async function createProject(){
+    if(!supabase||!session?.user||!projectTitle.trim())return;
+    const {error}=await supabase.from("projects").insert({owner_id:session.user.id,title:projectTitle.trim(),discipline,visibility:"private"});
+    if(error)setNotice(error.message);else{setProjectTitle("");setNotice("Project created.");loadAll();}
+  }
+  async function createNote(){
+    if(!supabase||!session?.user||!noteTitle.trim())return;
+    const {error}=await supabase.from("notes").insert({owner_id:session.user.id,title:noteTitle.trim(),content:noteContent,tags:[],pinned:false});
+    if(error)setNotice(error.message);else{setNoteTitle("");setNoteContent("");setNotice("Note saved.");loadAll();}
+  }
+  async function createTask(){
+    if(!supabase||!session?.user||!taskTitle.trim())return;
+    const {error}=await supabase.from("tasks").insert({owner_id:session.user.id,title:taskTitle.trim()});
+    if(error)setNotice(error.message);else{setTaskTitle("");loadAll();}
+  }
+  async function toggleTask(t:Task){await supabase?.from("tasks").update({completed:!t.completed}).eq("id",t.id);loadAll();}
+  async function removeNote(n:Note){await supabase?.from("notes").delete().eq("id",n.id);loadAll();}
+  async function savePaper(){
+    if(!supabase||!session?.user||!activePaper)return;
+    const {error}=await supabase.from("documents").update({content:activePaper.content,title:activePaper.title}).eq("id",activePaper.id);
+    setNotice(error?.message||"Paper saved.");loadAll();
+  }
+  async function newPaper(){
+    if(!supabase||!session?.user)return;
+    const {data,error}=await supabase.from("documents").insert({owner_id:session.user.id,title:"Untitled research paper",content:{text:"## Abstract\n\n## Introduction\n\n## Methodology\n\n## Discussion\n\n## Conclusion\n\n## References"},discipline,template:"general"}).select("id,title,content,discipline,template").single();
+    if(error)setNotice(error.message);else if(data){setPapers([data as Paper,...papers]);setActivePaper(data as Paper);setSection("Paper Writing Studio");}
+  }
+  async function searchResearch(){
+    if(!query.trim())return;setBusy(true);
+    try{const r=await fetch("https://api.openalex.org/works?search="+encodeURIComponent(query)+"&per-page=8&select=id,doi,title,publication_year,authorships,primary_location,biblio");const j=await r.json();setResults(j.results||[]);}
+    catch{setNotice("Research search is temporarily unavailable.");}finally{setBusy(false);}
+  }
+  async function askNori(){
+    if(!chatInput.trim())return;const prompt=chatInput;setChatInput("");const next=[...chat,{role:"user",content:prompt}];setChat(next);
+    try{const r=await fetch("/api/nori",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:next.map(m=>({role:m.role,content:m.content})),mode:"explain",discipline:activePaper?.discipline||discipline,context:activePaper?.title||""})});const j=await r.json();setChat([...next,{role:"assistant",content:j.text||j.message||"I couldn't generate a response just now."}]);}
+    catch{setChat([...next,{role:"assistant",content:"Nori's connection isn't ready yet. Please try again in a moment."}]);}
+  }
+  async function saveLog(){
+    if(!supabase||!session?.user||!logText.trim())return;
+    const {error}=await supabase.from("daily_logs").insert({owner_id:session.user.id,title:"Research log",content:logText});
+    setNotice(error?.message||"Today's log saved.");setLogText("");
+  }
+  async function addTerm(){
+    if(!supabase||!session?.user||!term.trim()||!definition.trim())return;
+    const {error}=await supabase.from("glossary_terms").insert({owner_id:session.user.id,term,definition,discipline});
+    setNotice(error?.message||"Term added.");setTerm("");setDefinition("");loadAll();
+  }
+  const completed=tasks.filter(t=>t.completed).length;
+  const greeting=useMemo(()=>new Date().getHours()<12?"Good morning":new Date().getHours()<17?"Good afternoon":"Good evening",[]);
+  const title=section==="Dashboard"?"Your research universe":section;
+  const contentText=(p:Paper)=>typeof p.content==="string"?p.content:(p.content as any)?.text||JSON.stringify(p.content,null,2);
+  if(!session)return <main className="authwrap"><div className="authcard"><div className="row"><div className="orb"/><div><div className="eyebrow">YOUR ACADEMIC SPACE</div><h1 className="heading">Research Hub</h1></div></div><p className="sub" style={{lineHeight:1.7,marginBottom:25}}>A thoughtful workspace for ideas, discoveries and research — across every discipline.</p><h2 className="cardtitle">{authMode==="in"?"Welcome back":"Create your research account"}</h2><div className="stack"><input className="field" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><input className="field" type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/><button className="btn" disabled={busy} onClick={authenticate}>{busy?"Please wait…":authMode==="in"?"Sign in":"Create account"}</button><button className="btn secondary" onClick={()=>setAuthMode(authMode==="in"?"up":"in")}>{authMode==="in"?"New here? Create an account":"Already registered? Sign in"}</button>{notice&&<div className="toast">{notice}</div>}</div><p className="tiny muted" style={{marginTop:22}}>Your projects and notes are private by default. Sign-in is handled securely by Supabase.</p></div></main>;
+  return <div className={dark?"app dark":"app"} style={dark?{"--bg":"#171629","--panel":"#23213a","--ink":"#f2efff","--muted":"#aaa4c3","--line":"#393550","--lav":"#393151"} as React.CSSProperties:{}}>
+    <aside className="sidebar"><div className="brand"><div className="brandmark">R</div><div><h1>Research Hub</h1><small>THINK · DISCOVER · CREATE</small></div></div><div><div className="navlabel">WORKSPACE</div><nav className="nav">{nav.map(item=>{const Icon=item.icon;return <button key={item.name} className={section===item.name?"active":""} onClick={()=>{setSection(item.name);setMobileOpen(false);}}><Icon size={17}/><span>{item.name}</span></button>;})}</nav></div><div className="sidebottom"><div className="row"><div className="orb" style={{width:28,height:28}}/><div><b style={{color:"#fff"}}>Nori is here</b><div className="tiny">Your research companion</div></div></div><div style={{marginTop:18}}>© 2026 Research Hub</div></div></aside>
+    <main className="main"><header className="topbar"><div><div className="eyebrow">RESEARCH HUB / {section.toUpperCase()}</div><h1 className="heading">{section==="Dashboard"?greeting+", researcher":title}</h1><div className="sub">{section==="Dashboard"?"A little progress, every day, adds up to discovery.":"Your ideas deserve a space to grow."}</div></div><div className="row"><button className="btn ghost" onClick={()=>setDark(!dark)} title="Toggle theme">{dark?<Sun size={16}/>:<Moon size={16}/>}</button><div className="avatar">{(session.user.email||"R").slice(0,1).toUpperCase()}</div><button className="btn ghost" onClick={signOut} title="Sign out"><LogOut size={15}/></button></div></header>
+    {notice&&<div className="toast" style={{marginBottom:16}}>{notice}<button onClick={()=>setNotice("")} style={{float:"right",border:0,background:"none"}}><X size={13}/></button></div>}
+    {section==="Dashboard"&&<div className="grid">
+      <div className="card span3"><div className="row between"><span className="metriclabel">Active projects</span><FolderKanban size={17} color="#806dce"/></div><div className="metric">{projects.length}</div><div className="metriclabel">Ideas in motion</div></div>
+      <div className="card span3"><div className="row between"><span className="metriclabel">Research papers</span><FileText size={17} color="#806dce"/></div><div className="metric">{papers.length}</div><div className="metriclabel">Drafts in your studio</div></div>
+      <div className="card span3"><div className="row between"><span className="metriclabel">Notes captured</span><StickyNote size={17} color="#806dce"/></div><div className="metric">{notes.length}</div><div className="metriclabel">Thoughts worth keeping</div></div>
+      <div className="card span3"><div className="row between"><span className="metriclabel">Tasks completed</span><Target size={17} color="#806dce"/></div><div className="metric">{completed}/{tasks.length}</div><div className="metriclabel">Small steps count</div></div>
+      <div className="card span8"><div className="row between"><h2 className="cardtitle">Continue exploring</h2><span className="pill">YOUR WORKSPACE</span></div><div className="grid"><div className="span4" style={{background:"#f1edff",borderRadius:14,padding:17}}><FileText color="#715cc0"/><h3 className="cardtitle" style={{marginTop:12}}>Write a paper</h3><p className="tiny muted">Turn your questions into structured research.</p><button className="btn secondary" onClick={newPaper}>Open studio <ChevronRight size={13}/></button></div><div className="span4" style={{background:"#eaf6f0",borderRadius:14,padding:17}}><Compass color="#398568"/><h3 className="cardtitle" style={{marginTop:12}}>Discover research</h3><p className="tiny muted">Explore scholarly literature from OpenAlex.</p><button className="btn secondary" onClick={()=>setSection("Explore Research")}>Explore <ChevronRight size={13}/></button></div><div className="span4" style={{background:"#fff3e8",borderRadius:14,padding:17}}><MessageCircle color="#bd8050"/><h3 className="cardtitle" style={{marginTop:12}}>Ask Nori</h3><p className="tiny muted">Untangle a concept or connect ideas.</p><button className="btn secondary" onClick={()=>setSection("Nori AI")}>Chat with Nori <ChevronRight size={13}/></button></div></div></div>
+      <div className="card span4"><h2 className="cardtitle">Nori's corner</h2><div className="row"><div className="orb"/><div><b style={{fontFamily:"Manrope"}}>Curiosity is a method.</b><p className="tiny muted">Ask better questions. Follow the evidence.</p></div></div><button className="btn" style={{width:"100%",marginTop:18}} onClick={()=>setSection("Nori AI")}>Start a conversation</button></div>
+      <div className="card span7"><div className="row between"><h2 className="cardtitle">Recent projects</h2><button className="btn ghost" onClick={()=>setSection("Projects")}>View all</button></div>{projects.slice(0,4).map(p=><div className="item row between" key={p.id}><div><b style={{fontSize:13}}>{p.title}</b><div className="tiny muted">{p.discipline||"Independent research"}</div></div><span className="pill">{p.visibility}</span></div>)}{!projects.length&&<p className="sub">Your first project starts with a question.</p>}</div>
+      <div className="card span5"><div className="row between"><h2 className="cardtitle">Tasks to focus on</h2><button className="btn ghost" onClick={()=>setSection("Tasks")}>View tasks</button></div>{tasks.filter(t=>!t.completed).slice(0,4).map(t=><div className="item row" key={t.id}><button className="btn ghost" onClick={()=>toggleTask(t)}><CheckSquare size={14}/></button><span style={{fontSize:13}}>{t.title}</span></div>)}{!tasks.filter(t=>!t.completed).length&&<p className="sub">No pending tasks. Enjoy the breathing room.</p>}</div>
+    </div>}
+    {section==="Projects"&&<div className="stack"><div className="card"><h2 className="cardtitle">Create a project</h2><div className="grid"><div className="span5"><input className="field" placeholder="Project title" value={projectTitle} onChange={e=>setProjectTitle(e.target.value)}/></div><div className="span4"><select className="field" value={discipline} onChange={e=>setDiscipline(e.target.value)}>{["Theoretical Physics","Biology","Chemistry","Computer Science","Earth Science","Psychology","Social Science","Engineering","Other"].map(x=><option key={x}>{x}</option>)}</select></div><div className="span3"><button className="btn" style={{width:"100%"}} onClick={createProject}><Plus size={14}/> Create project</button></div></div></div><div className="grid">{projects.map(p=><div className="card span4" key={p.id}><div className="row between"><span className="pill">{p.discipline||"Research"}</span><span className="tiny muted">{p.visibility}</span></div><h3 className="cardtitle" style={{marginTop:15}}>{p.title}</h3><p className="tiny muted">{p.description||"A space for questions, sources and discoveries."}</p></div>)}</div></div>}
+    {section==="Notes Studio"&&<div className="grid"><div className="card span5"><h2 className="cardtitle">Capture a thought</h2><div className="stack"><input className="field" placeholder="Note title" value={noteTitle} onChange={e=>setNoteTitle(e.target.value)}/><textarea className="field" rows={7} placeholder="Write freely. You can organise it later…" value={noteContent} onChange={e=>setNoteContent(e.target.value)}/><button className="btn" onClick={createNote}>Save note</button></div></div><div className="span7 stack">{notes.map(n=><div className="card" key={n.id}><div className="row between"><h3 className="cardtitle">{n.title}</h3><button className="btn ghost" onClick={()=>removeNote(n)}><Trash2 size={14}/></button></div><p className="sub" style={{whiteSpace:"pre-wrap"}}>{n.content}</p></div>)}{!notes.length&&<div className="card sub">Your notes will appear here.</div>}</div></div>}
+    {section==="Tasks"&&<div className="stack"><div className="card"><h2 className="cardtitle">Add a task</h2><div className="row"><input className="field" placeholder="What needs to get done?" value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} onKeyDown={e=>e.key==="Enter"&&createTask()}/><button className="btn" onClick={createTask}><Plus size={14}/> Add</button></div></div><div className="card">{tasks.map(t=><div className="item row between" key={t.id}><div className="row"><input type="checkbox" checked={t.completed} onChange={()=>toggleTask(t)}/><span style={{fontSize:13,textDecoration:t.completed?"line-through":"none",color:t.completed?"var(--muted)":"var(--ink)"}}>{t.title}</span></div><span className="tiny muted">{t.completed?"Done":"In progress"}</span></div>)}</div></div>}
+    {section==="Paper Writing Studio"&&<div className="grid"><div className="card span3"><div className="row between"><h2 className="cardtitle">My drafts</h2><button className="btn secondary" onClick={newPaper}><Plus size={13}/></button></div>{papers.map(p=><button key={p.id} className="item" style={{display:"block",width:"100%",textAlign:"left",border:0,background:"transparent",color:"var(--ink)"}} onClick={()=>setActivePaper(p)}><b style={{fontSize:12}}>{p.title}</b><div className="tiny muted">{p.discipline||"Research draft"}</div></button>)}</div><div className="card span9"><div className="row between"><div><h2 className="cardtitle" style={{marginBottom:4}}>Writing desk</h2><span className="tiny muted">Autosave is not enabled — remember to save your draft.</span></div><button className="btn" onClick={savePaper}>Save paper</button></div>{activePaper?<><input className="field" style={{marginBottom:12,fontWeight:700}} value={activePaper.title} onChange={e=>setActivePaper({...activePaper,title:e.target.value})}/><textarea className="field editor" value={contentText(activePaper)} onChange={e=>setActivePaper({...activePaper,content:{text:e.target.value}})}/></>:<p className="sub">Create a paper to begin writing.</p>}</div></div>}
+    {section==="Explore Research"&&<div className="stack"><div className="card"><h2 className="cardtitle">Search scholarly literature</h2><div className="row"><Search size={17} color="#8174b5"/><input className="field" placeholder="Try: extra dimensions in theoretical physics" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&searchResearch()}/><button className="btn" disabled={busy} onClick={searchResearch}>{busy?"Searching…":"Search"}</button></div><p className="tiny muted" style={{marginTop:10}}>Search powered by OpenAlex. Results link to scholarly records; access to full text depends on open-access availability.</p></div>{results.map((r:any)=><div className="card" key={r.id}><div className="row between"><span className="pill">{r.publication_year||"Year unavailable"}</span><a className="tiny" href={r.doi||r.id} target="_blank" rel="noreferrer">Open record ↗</a></div><h3 className="cardtitle" style={{marginTop:12}}>{r.title}</h3><p className="tiny muted">{(r.authorships||[]).slice(0,4).map((a:any)=>a.author?.display_name).filter(Boolean).join(", ")}</p></div>)}</div>}
+    {section==="Nori AI"&&<div className="card" style={{maxWidth:900,margin:"auto"}}><div className="row"><div className="orb"/><div><h2 className="cardtitle" style={{marginBottom:3}}>Nori AI</h2><span className="tiny muted">Explain · Analyse · Discover · Connect ideas</span></div></div><div className="stack" style={{margin:"25px 0",minHeight:280,maxHeight:470,overflowY:"auto"}}>{chat.map((m,i)=><div key={i} className={"chatbubble "+(m.role==="user"?"user":"")}>{m.content}</div>)}</div><div className="row"><input className="field" placeholder="Ask Nori anything about your research…" value={chatInput} onChange={e=>setChatInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&askNori()}/><button className="btn" onClick={askNori}><Send size={15}/></button></div><p className="tiny muted" style={{marginTop:12}}>Verify important claims against primary sources. Nori can make mistakes.</p></div>}
+    {section==="Daily Log"&&<div className="card" style={{maxWidth:850}}><h2 className="cardtitle">Today's research log</h2><p className="sub">What did you learn, question or notice today?</p><textarea className="field" rows={12} placeholder="Today I explored…" value={logText} onChange={e=>setLogText(e.target.value)}/><button className="btn" style={{marginTop:13}} onClick={saveLog}>Save today's entry</button></div>}
+    {section==="Dictionary"&&<div className="grid"><div className="card span5"><h2 className="cardtitle">Save a research term</h2><div className="stack"><input className="field" placeholder="Term" value={term} onChange={e=>setTerm(e.target.value)}/><textarea className="field" rows={4} placeholder="Definition in your own words" value={definition} onChange={e=>setDefinition(e.target.value)}/><button className="btn" onClick={addTerm}>Add to dictionary</button></div></div><div className="span7 stack">{glossary.map(g=><div className="card" key={g.id}><b>{g.term}</b><p className="sub">{g.definition}</p><span className="pill">{g.discipline||"General"}</span></div>)}</div></div>}
+    {section==="My Library"&&<div className="card"><h2 className="cardtitle">Your saved research</h2><p className="sub">Sources you save to projects will be collected here. Start by discovering literature in Explore Research.</p><button className="btn secondary" onClick={()=>setSection("Explore Research")}>Explore papers</button></div>}
+    {section==="Settings"&&<div className="card" style={{maxWidth:700}}><h2 className="cardtitle">Appearance & account</h2><div className="item row between"><div><b style={{fontSize:13}}>Dark mode</b><p className="tiny muted">Switch between light and midnight themes.</p></div><button className="btn secondary" onClick={()=>setDark(!dark)}>{dark?"Use light mode":"Use dark mode"}</button></div><div className="item"><b style={{fontSize:13}}>Signed in as</b><p className="tiny muted">{session.user.email}</p></div><div className="item"><b style={{fontSize:13}}>Privacy</b><p className="tiny muted">Your projects default to private. Access is enforced by Supabase row-level security.</p></div><button className="btn ghost" onClick={signOut}>Sign out</button></div>}
+    <footer className="tiny muted" style={{textAlign:"center",marginTop:35}}>Research Hub · Built for thoughtful research, across every discipline.</footer>
+    </main></div>;
+}
