@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase";
 import PdfResearchReader from "@/app/components/PdfResearchReader";
 import ResearchEditor from "@/app/components/ResearchEditor";
 import {
-  Activity, BookOpen, Bookmark, CheckSquare, ChevronRight, Compass, FileText,
+  Activity, BookOpen, Bookmark, CheckSquare, ChevronRight, Compass, ExternalLink, FileText,
   FolderKanban, GraduationCap, Library, LogOut, Menu, MessageCircle, Moon,
   Plus, Search, Send, Settings, Sparkles, Sun, StickyNote, Target, Trash2,
   Users, X
@@ -47,6 +47,7 @@ export default function Home() {
   const [taskTitle,setTaskTitle]=useState("");
   const [query,setQuery]=useState("");
   const [results,setResults]=useState<any[]>([]);
+  const [wikiResults,setWikiResults]=useState<any[]>([]);
   const [chatInput,setChatInput]=useState("");
   const [chat,setChat]=useState<{role:string;content:string}[]>([{role:"assistant",content:"Hi! I'm Nori, your research companion. What are you curious about today?"}]);
   const [logText,setLogText]=useState("");
@@ -125,9 +126,46 @@ export default function Home() {
     if(error)setNotice(error.message);else{setNotice("Saved to My Library.");loadAll();}
   }
   async function searchResearch(){
-    if(!query.trim())return;setBusy(true);
-    try{const r=await fetch("https://api.openalex.org/works?search="+encodeURIComponent(query)+"&per-page=8&select=id,doi,title,publication_year,authorships,primary_location,biblio");const j=await r.json();setResults(j.results||[]);}
-    catch{setNotice("Research search is temporarily unavailable.");}finally{setBusy(false);}
+    if(!query.trim())return;setBusy(true);setNotice("");
+    try{
+      const encoded=encodeURIComponent(query.trim());
+      const [academicResponse,wikiResponse]=await Promise.all([
+        fetch("https://api.openalex.org/works?search="+encoded+"&per-page=8&select=id,doi,title,publication_year,authorships,primary_location,biblio"),
+        fetch("https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch="+encoded+"&gsrlimit=6&prop=extracts%7Cinfo&exintro=1&explaintext=1&inprop=url&format=json&origin=*")
+      ]);
+      if(!academicResponse.ok||!wikiResponse.ok)throw new Error("One of the research sources did not respond.");
+      const [academicData,wikiData]=await Promise.all([academicResponse.json(),wikiResponse.json()]);
+      setResults(academicData.results||[]);
+      const pages=Object.values(wikiData.query?.pages||{}) as any[];
+      setWikiResults(pages.map(page=>({
+        id:String(page.pageid),title:page.title,abstract:page.extract||"Open the Wikipedia article to read the full entry.",
+        url:page.fullurl||"https://en.wikipedia.org/wiki/"+encodeURIComponent(page.title.replace(/ /g,"_")),
+        source_type:"wikipedia"
+      })));
+      if(!(academicData.results||[]).length&&!pages.length)setNotice("No matches found. Try a broader search phrase.");
+    }catch(error){setNotice(error instanceof Error?error.message:"Research search is temporarily unavailable.");}
+    finally{setBusy(false);}
+  }
+  async function saveWikipediaSource(item:any){
+    if(!supabase||!session?.user)return;
+    const {error}=await supabase.from("sources").insert({
+      owner_id:session.user.id,title:item.title,authors:[],publication:"Wikipedia",doi:null,url:item.url,
+      abstract:item.abstract,source_type:"encyclopedia",
+      metadata:{provider:"wikipedia",page_id:item.id,search_query:query}
+    });
+    setNotice(error?.message||"Wikipedia source saved to My Library.");
+    if(!error)loadAll();
+  }
+  async function saveGoogleSearch(){
+    if(!supabase||!session?.user||!query.trim())return;
+    const url="https://www.google.com/search?q="+encodeURIComponent(query.trim());
+    const {error}=await supabase.from("sources").insert({
+      owner_id:session.user.id,title:"Google search: "+query.trim(),authors:[],publication:"Google Search",doi:null,url,
+      abstract:"Saved Google search link. Open it to view the latest web results in your browser.",
+      source_type:"web_search",metadata:{provider:"google",query:query.trim()}
+    });
+    setNotice(error?.message||"Google search saved to My Library.");
+    if(!error)loadAll();
   }
   async function askNori(){
     if(!chatInput.trim())return;const prompt=chatInput;setChatInput("");const next=[...chat,{role:"user",content:prompt}];setChat(next);
@@ -179,7 +217,19 @@ export default function Home() {
     {section==="Notes Studio"&&<div className="grid"><div className="card span5"><h2 className="cardtitle">Capture a thought</h2><div className="stack"><input className="field" placeholder="Note title" value={noteTitle} onChange={e=>setNoteTitle(e.target.value)}/><textarea className="field" rows={7} placeholder="Write freely. You can organise it later…" value={noteContent} onChange={e=>setNoteContent(e.target.value)}/><button className="btn" onClick={createNote}>Save note</button></div></div><div className="span7 stack">{notes.map(n=><div className="card" key={n.id}><div className="row between"><h3 className="cardtitle">{n.title}</h3><button className="btn ghost" onClick={()=>removeNote(n)}><Trash2 size={14}/></button></div><p className="sub" style={{whiteSpace:"pre-wrap"}}>{n.content}</p></div>)}{!notes.length&&<div className="card sub">Your notes will appear here.</div>}</div></div>}
     {section==="Tasks"&&<div className="stack"><div className="card"><h2 className="cardtitle">Add a task</h2><div className="row"><input className="field" placeholder="What needs to get done?" value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} onKeyDown={e=>e.key==="Enter"&&createTask()}/><button className="btn" onClick={createTask}><Plus size={14}/> Add</button></div></div><div className="card">{tasks.map(t=><div className="item row between" key={t.id}><div className="row"><input type="checkbox" checked={t.completed} onChange={()=>toggleTask(t)}/><span style={{fontSize:13,textDecoration:t.completed?"line-through":"none",color:t.completed?"var(--muted)":"var(--ink)"}}>{t.title}</span></div><span className="tiny muted">{t.completed?"Done":"In progress"}</span></div>)}</div></div>}
     {section==="Paper Writing Studio"&&<div className="grid"><div className="card span3"><div className="row between"><h2 className="cardtitle">My drafts</h2><button className="btn secondary" onClick={newPaper}><Plus size={13}/></button></div>{papers.map(p=><button key={p.id} className="item" style={{display:"block",width:"100%",textAlign:"left",border:0,background:"transparent",color:"var(--ink)"}} onClick={()=>setActivePaper(p)}><b style={{fontSize:12}}>{p.title}</b><div className="tiny muted">{p.discipline||"Research draft"}</div></button>)}</div><div className="card span9"><div className="row between"><div><h2 className="cardtitle" style={{marginBottom:4}}>Writing desk</h2><span className="tiny muted">Structured editor · headings · lists · quotations · manual save.</span></div><button className="btn" onClick={savePaper}>Save paper</button></div>{activePaper?<><input className="field" style={{marginBottom:12,fontWeight:700}} value={activePaper.title} onChange={e=>setActivePaper({...activePaper,title:e.target.value})}/><ResearchEditor key={activePaper.id} initialHtml={contentText(activePaper)} onChange={html=>setActivePaper({...activePaper,content:{html}})} onSave={savePaper}/></>:<p className="sub">Create a paper to begin writing.</p>}</div></div>}
-    {section==="Explore Research"&&<div className="stack"><div className="card"><h2 className="cardtitle">Search scholarly literature</h2><div className="row"><Search size={17} color="#8174b5"/><input className="field" placeholder="Try: extra dimensions in theoretical physics" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&searchResearch()}/><button className="btn" disabled={busy} onClick={searchResearch}>{busy?"Searching…":"Search"}</button></div><p className="tiny muted" style={{marginTop:10}}>Search powered by OpenAlex. Results link to scholarly records; access to full text depends on open-access availability.</p></div>{results.map((r:any)=><div className="card" key={r.id}><div className="row between"><span className="pill">{r.publication_year||"Year unavailable"}</span><a className="tiny" href={r.doi||r.id} target="_blank" rel="noreferrer">Open record ↗</a></div><h3 className="cardtitle" style={{marginTop:12}}>{r.title}</h3><p className="tiny muted">{(r.authorships||[]).slice(0,4).map((a:any)=>a.author?.display_name).filter(Boolean).join(", ")}</p><div className="row"><button className="btn secondary" onClick={()=>saveSource(r)}><Bookmark size={13}/> Save to library</button><span className="tiny muted">OpenAlex record</span></div></div>)}</div>}
+    {section==="Explore Research"&&<div className="stack">
+      <div className="card">
+        <div className="row between"><div><h2 className="cardtitle" style={{marginBottom:4}}>Explore the web & research</h2><p className="tiny muted">Academic papers, encyclopaedia entries and wider web searches in one place.</p></div><span className="pill">MULTI-SOURCE</span></div>
+        <div className="row search-row"><Search size={17} color="#8174b5"/><input className="field" placeholder="Search a topic, question, paper or concept…" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&searchResearch()}/><button className="btn" disabled={busy} onClick={searchResearch}>{busy?"Searching…":"Search all"}</button></div>
+        <div className="row search-actions"><a className="btn secondary" href={"https://www.google.com/search?q="+encodeURIComponent(query.trim())} target="_blank" rel="noreferrer" aria-label="Open Google search in a new browser tab"><ExternalLink size={13}/> Search Google</a><button className="btn ghost" onClick={saveGoogleSearch} disabled={!query.trim()}><Bookmark size={13}/> Save Google search</button><span className="tiny muted">Google opens in your default browser (including Safari).</span></div>
+        <p className="tiny muted" style={{marginTop:10}}>Search all retrieves OpenAlex scholarly records and Wikipedia entries. Google opens its live results separately; save that search link to return to it later.</p>
+      </div>
+      {!!results.length&&<div className="row between"><h2 className="cardtitle" style={{margin:0}}>Academic research</h2><span className="pill">OPENALEX</span></div>}
+      {results.map((r:any)=><div className="card" key={r.id}><div className="row between"><span className="pill">{r.publication_year||"Year unavailable"}</span><a className="tiny" href={r.doi||r.id} target="_blank" rel="noreferrer">Open paper record <ExternalLink size={12}/></a></div><h3 className="cardtitle" style={{marginTop:12}}>{r.title}</h3><p className="tiny muted">{(r.authorships||[]).slice(0,4).map((a:any)=>a.author?.display_name).filter(Boolean).join(", ")}</p><div className="row"><button className="btn secondary" onClick={()=>saveSource(r)}><Bookmark size={13}/> Save to library</button><span className="tiny muted">Scholarly record · OpenAlex</span></div></div>)}
+      {!!wikiResults.length&&<div className="row between"><h2 className="cardtitle" style={{margin:0}}>Encyclopaedia & background</h2><span className="pill">WIKIPEDIA</span></div>}
+      {wikiResults.map((r:any)=><div className="card" key={"wiki-"+r.id}><div className="row between"><span className="pill">Wikipedia</span><a className="tiny" href={r.url} target="_blank" rel="noreferrer">Read article <ExternalLink size={12}/></a></div><h3 className="cardtitle" style={{marginTop:12}}>{r.title}</h3><p className="sub" style={{lineHeight:1.65}}>{r.abstract}</p><div className="row"><button className="btn secondary" onClick={()=>saveWikipediaSource(r)}><Bookmark size={13}/> Save to library</button><span className="tiny muted">Use as a starting point; verify key claims with primary sources.</span></div></div>)}
+      {!results.length&&!wikiResults.length&&<div className="card"><p className="sub">Search above to discover papers and background reading. Every result has a save option.</p></div>}
+    </div>}
     {section==="Nori AI"&&<div className="card" style={{maxWidth:900,margin:"auto"}}><div className="row"><div className="orb"/><div><h2 className="cardtitle" style={{marginBottom:3}}>Nori AI</h2><span className="tiny muted">Explain · Analyse · Discover · Connect ideas</span></div></div><div className="stack" style={{margin:"25px 0",minHeight:280,maxHeight:470,overflowY:"auto"}}>{chat.map((m,i)=><div key={i} className={"chatbubble "+(m.role==="user"?"user":"")}>{m.content}</div>)}</div><div className="row"><input className="field" placeholder="Ask Nori anything about your research…" value={chatInput} onChange={e=>setChatInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&askNori()}/><button className="btn" onClick={askNori}><Send size={15}/></button></div><p className="tiny muted" style={{marginTop:12}}>Verify important claims against primary sources. Nori can make mistakes.</p></div>}
     {section==="Daily Log"&&<div className="card" style={{maxWidth:850}}><h2 className="cardtitle">Today's research log</h2><p className="sub">What did you learn, question or notice today?</p><textarea className="field" rows={12} placeholder="Today I explored…" value={logText} onChange={e=>setLogText(e.target.value)}/><button className="btn" style={{marginTop:13}} onClick={saveLog}>Save today's entry</button></div>}
     {section==="Dictionary"&&<div className="grid"><div className="card span5"><h2 className="cardtitle">Save a research term</h2><div className="stack"><input className="field" placeholder="Term" value={term} onChange={e=>setTerm(e.target.value)}/><textarea className="field" rows={4} placeholder="Definition in your own words" value={definition} onChange={e=>setDefinition(e.target.value)}/><button className="btn" onClick={addTerm}>Add to dictionary</button></div></div><div className="span7 stack">{glossary.map(g=><div className="card" key={g.id}><b>{g.term}</b><p className="sub">{g.definition}</p><span className="pill">{g.discipline||"General"}</span></div>)}</div></div>}
