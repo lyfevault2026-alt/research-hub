@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import PdfResearchReader from "@/app/components/PdfResearchReader";
-import ResearchEditor from "@/app/components/ResearchEditor";
+import PaperWritingStudio from "@/app/components/PaperWritingStudio";
 import {
   Activity, BookOpen, Bookmark, CheckSquare, ChevronRight, Compass, ExternalLink, FileText,
   FolderKanban, GraduationCap, Library, LogOut, Menu, MessageCircle, Moon,
@@ -39,6 +39,7 @@ export default function Home() {
   const [tasks,setTasks]=useState<Task[]>([]);
   const [papers,setPapers]=useState<Paper[]>([]);
   const [activePaper,setActivePaper]=useState<Paper|null>(null);
+  const [openPaperTemplate,setOpenPaperTemplate]=useState(false);
   const [notice,setNotice]=useState("");
   const [projectTitle,setProjectTitle]=useState("");
   const [discipline,setDiscipline]=useState("Theoretical Physics");
@@ -57,6 +58,10 @@ export default function Home() {
   const [savedSources,setSavedSources]=useState<any[]>([]);
   const [mobileOpen,setMobileOpen]=useState(false);
   const [miniOpen,setMiniOpen]=useState(false);
+  const [quickNotesOpen,setQuickNotesOpen]=useState(false);
+  const [readingNoteTitle,setReadingNoteTitle]=useState("Reading note");
+  const [readingNoteText,setReadingNoteText]=useState("");
+  const [noriBusy,setNoriBusy]=useState(false);
   const [collabProject,setCollabProject]=useState("");
   const [collabUsername,setCollabUsername]=useState("");
   const [collabRole,setCollabRole]=useState("viewer");
@@ -114,10 +119,26 @@ export default function Home() {
     const {error}=await supabase.from("documents").update({content:activePaper.content,title:activePaper.title}).eq("id",activePaper.id);
     setNotice(error?.message||"Paper saved.");loadAll();
   }
-  async function newPaper(){
+  function newPaper(){setSection("Paper Writing Studio");setOpenPaperTemplate(true);}
+  async function createPaperFromTemplate(format:string,citation:string){
     if(!supabase||!session?.user)return;
-    const {data,error}=await supabase.from("documents").insert({owner_id:session.user.id,title:"Untitled research paper",content:{text:"## Abstract\n\n## Introduction\n\n## Methodology\n\n## Discussion\n\n## Conclusion\n\n## References"},discipline,template:"general"}).select("id,title,content,discipline,template").single();
-    if(error)setNotice(error.message);else if(data){setPapers([data as Paper,...papers]);setActivePaper(data as Paper);setSection("Paper Writing Studio");}
+    const structures:Record<string,string[]>={
+      "Research Article (IMRaD)":["Abstract","Introduction","Research Question & Objectives","Methodology","Results","Discussion","Conclusion","References"],
+      "Theoretical / Conceptual Paper":["Abstract","Introduction","Background & Key Concepts","Theoretical Framework","Argument / Analysis","Implications","Limitations","Conclusion","References"],
+      "Literature Review":["Abstract","Introduction & Scope","Search Strategy","Thematic Review","Critical Synthesis","Research Gaps","Future Directions","Conclusion","References"],
+      "Experimental / Lab Report":["Title","Abstract","Introduction","Hypothesis","Materials & Methods","Results","Discussion","Sources of Error & Limitations","Conclusion","References"],
+      "Case Study / Field Study":["Abstract","Context & Background","Research Questions","Methods & Data Collection","Observations / Findings","Analysis","Limitations","Conclusion","References"],
+      "Humanities / Argumentative Essay":["Introduction & Thesis","Context","Main Argument","Evidence & Analysis","Counterarguments","Discussion","Conclusion","Works Cited"]
+    };
+    const html=(structures[format]||structures["Research Article (IMRaD)"]).map(heading=>"<h2>"+heading+"</h2><p></p>").join("");
+    const title=format+" — untitled";
+    const {data,error}=await supabase.from("documents").insert({owner_id:session.user.id,title,content:{html},discipline,template:format+" | "+citation}).select("id,title,content,discipline,template").single();
+    if(error)setNotice(error.message);else if(data){setPapers([data as Paper,...papers]);setActivePaper(data as Paper);setOpenPaperTemplate(false);setNotice("Your paper workspace is ready.");}
+  }
+  async function saveReadingNote(){
+    if(!supabase||!session?.user||!readingNoteText.trim())return;
+    const {error}=await supabase.from("notes").insert({owner_id:session.user.id,title:readingNoteTitle.trim()||"Reading note",content:readingNoteText,tags:["reading-note"],pinned:false});
+    if(error)setNotice(error.message);else{setReadingNoteText("");setReadingNoteTitle("Reading note");setQuickNotesOpen(false);setNotice("Reading note saved to Notes Studio.");loadAll();}
   }
   async function saveSource(r:any){
     if(!supabase||!session?.user)return;
@@ -167,10 +188,19 @@ export default function Home() {
     setNotice(error?.message||"Google search saved to My Library.");
     if(!error)loadAll();
   }
-  async function askNori(){
-    if(!chatInput.trim())return;const prompt=chatInput;setChatInput("");const next=[...chat,{role:"user",content:prompt}];setChat(next);
-    try{const r=await fetch("/api/nori",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},body:JSON.stringify({messages:next.map(m=>({role:m.role,content:m.content})),mode:"explain",discipline:activePaper?.discipline||discipline,context:activePaper?.title||""})});const j=await r.json();setChat([...next,{role:"assistant",content:j.text||j.message||"I couldn't generate a response just now."}]);}
-    catch{setChat([...next,{role:"assistant",content:"Nori's connection isn't ready yet. Please try again in a moment."}]);}
+  async function askNori(promptOverride?:string){
+    const prompt=(promptOverride??chatInput).trim();if(!prompt||noriBusy)return;
+    setChatInput("");setNoriBusy(true);
+    const next=[...chat,{role:"user",content:prompt}];setChat(next);
+    try{
+      const response=await fetch("/api/nori",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},body:JSON.stringify({messages:next.map(m=>({role:m.role,content:m.content})),mode:"explain",discipline:activePaper?.discipline||discipline,context:activePaper?"Current paper: "+activePaper.title+". "+contentText(activePaper).slice(0,5000):"Research workspace"})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.error||payload.message||"Nori request failed ("+response.status+").");
+      const answer=payload.text||payload.message;
+      if(!answer)throw new Error("Nori returned an empty response. Please try again.");
+      setChat([...next,{role:"assistant",content:answer}]);
+    }catch(error){setChat([...next,{role:"assistant",content:error instanceof Error?"I couldn't reach the research engine just now: "+error.message:"I couldn't reach the research engine just now. Please try again."}]);}
+    finally{setNoriBusy(false);}
   }
   async function saveLog(){
     if(!supabase||!session?.user||!logText.trim())return;
@@ -216,7 +246,7 @@ export default function Home() {
     {section==="Projects"&&<div className="stack"><div className="card"><h2 className="cardtitle">Create a project</h2><div className="grid"><div className="span5"><input className="field" placeholder="Project title" value={projectTitle} onChange={e=>setProjectTitle(e.target.value)}/></div><div className="span4"><select className="field" value={discipline} onChange={e=>setDiscipline(e.target.value)}>{["Theoretical Physics","Biology","Chemistry","Computer Science","Earth Science","Psychology","Social Science","Engineering","Other"].map(x=><option key={x}>{x}</option>)}</select></div><div className="span3"><button className="btn" style={{width:"100%"}} onClick={createProject}><Plus size={14}/> Create project</button></div></div></div><div className="grid">{projects.map(p=><div className="card span4" key={p.id}><div className="row between"><span className="pill">{p.discipline||"Research"}</span><span className="tiny muted">{p.visibility}</span></div><h3 className="cardtitle" style={{marginTop:15}}>{p.title}</h3><p className="tiny muted">{p.description||"A space for questions, sources and discoveries."}</p></div>)}</div></div>}
     {section==="Notes Studio"&&<div className="grid"><div className="card span5"><h2 className="cardtitle">Capture a thought</h2><div className="stack"><input className="field" placeholder="Note title" value={noteTitle} onChange={e=>setNoteTitle(e.target.value)}/><textarea className="field" rows={7} placeholder="Write freely. You can organise it later…" value={noteContent} onChange={e=>setNoteContent(e.target.value)}/><button className="btn" onClick={createNote}>Save note</button></div></div><div className="span7 stack">{notes.map(n=><div className="card" key={n.id}><div className="row between"><h3 className="cardtitle">{n.title}</h3><button className="btn ghost" onClick={()=>removeNote(n)}><Trash2 size={14}/></button></div><p className="sub" style={{whiteSpace:"pre-wrap"}}>{n.content}</p></div>)}{!notes.length&&<div className="card sub">Your notes will appear here.</div>}</div></div>}
     {section==="Tasks"&&<div className="stack"><div className="card"><h2 className="cardtitle">Add a task</h2><div className="row"><input className="field" placeholder="What needs to get done?" value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} onKeyDown={e=>e.key==="Enter"&&createTask()}/><button className="btn" onClick={createTask}><Plus size={14}/> Add</button></div></div><div className="card">{tasks.map(t=><div className="item row between" key={t.id}><div className="row"><input type="checkbox" checked={t.completed} onChange={()=>toggleTask(t)}/><span style={{fontSize:13,textDecoration:t.completed?"line-through":"none",color:t.completed?"var(--muted)":"var(--ink)"}}>{t.title}</span></div><span className="tiny muted">{t.completed?"Done":"In progress"}</span></div>)}</div></div>}
-    {section==="Paper Writing Studio"&&<div className="grid"><div className="card span3"><div className="row between"><h2 className="cardtitle">My drafts</h2><button className="btn secondary" onClick={newPaper}><Plus size={13}/></button></div>{papers.map(p=><button key={p.id} className="item" style={{display:"block",width:"100%",textAlign:"left",border:0,background:"transparent",color:"var(--ink)"}} onClick={()=>setActivePaper(p)}><b style={{fontSize:12}}>{p.title}</b><div className="tiny muted">{p.discipline||"Research draft"}</div></button>)}</div><div className="card span9"><div className="row between"><div><h2 className="cardtitle" style={{marginBottom:4}}>Writing desk</h2><span className="tiny muted">Structured editor · headings · lists · quotations · manual save.</span></div><button className="btn" onClick={savePaper}>Save paper</button></div>{activePaper?<><input className="field" style={{marginBottom:12,fontWeight:700}} value={activePaper.title} onChange={e=>setActivePaper({...activePaper,title:e.target.value})}/><ResearchEditor key={activePaper.id} initialHtml={contentText(activePaper)} onChange={html=>setActivePaper({...activePaper,content:{html}})} onSave={savePaper}/></>:<p className="sub">Create a paper to begin writing.</p>}</div></div>}
+    {section==="Paper Writing Studio"&&<PaperWritingStudio papers={papers} activePaper={activePaper} onSelectPaper={setActivePaper} onUpdatePaper={setActivePaper} onCreatePaper={createPaperFromTemplate} onSavePaper={savePaper} discipline={discipline} setDiscipline={setDiscipline} openTemplate={openPaperTemplate} onTemplateOpened={()=>setOpenPaperTemplate(!openPaperTemplate)}/>} 
     {section==="Explore Research"&&<div className="stack">
       <div className="card">
         <div className="row between"><div><h2 className="cardtitle" style={{marginBottom:4}}>Explore the web & research</h2><p className="tiny muted">Academic papers, encyclopaedia entries and wider web searches in one place.</p></div><span className="pill">MULTI-SOURCE</span></div>
