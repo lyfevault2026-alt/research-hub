@@ -29,6 +29,7 @@ export default function Home() {
   const [session,setSession]=useState<any>(null);
   const [email,setEmail]=useState("");
   const [password,setPassword]=useState("");
+  const [username,setUsername]=useState("");
   const [authMode,setAuthMode]=useState<"in"|"up">("in");
   const [busy,setBusy]=useState(false);
   const [dark,setDark]=useState(false);
@@ -92,9 +93,13 @@ export default function Home() {
   }
   async function authenticate(){
     if(!supabase){setNotice("Add the Supabase URL and publishable key to the Vercel environment variables.");return;}
+    if(authMode==="up"&&!/^[a-zA-Z0-9_]{3,24}$/.test(username.trim())){setNotice("Choose a username with 3–24 characters: letters, numbers or underscores.");return;}
     setBusy(true);setNotice("");
-    const r=authMode==="in"?await supabase.auth.signInWithPassword({email,password}):await supabase.auth.signUp({email,password});
-    setBusy(false);setNotice(r.error?.message||(authMode==="up"?"Account created. Check your email if confirmation is enabled.":"Signed in."));
+    const r=authMode==="in"
+      ?await supabase.auth.signInWithPassword({email,password})
+      :await supabase.auth.signUp({email,password,options:{data:{username:username.trim()}}});
+    setBusy(false);
+    setNotice(r.error?.message||(authMode==="up"?(r.data.session?"Account created. You're signed in.":"Account created. You can now sign in."):"Signed in."));
   }
   async function signOut(){await supabase?.auth.signOut();setSession(null);}
   async function createProject(){
@@ -228,7 +233,7 @@ export default function Home() {
   const greeting=useMemo(()=>new Date().getHours()<12?"Good morning":new Date().getHours()<17?"Good afternoon":"Good evening",[]);
   const title=section==="Dashboard"?"Your research universe":section;
   const contentText=(p:Paper)=>typeof p.content==="string"?p.content:(p.content as any)?.html||(p.content as any)?.text||"";
-  if(!session)return <main className={dark?"authwrap dark":"authwrap"}><div className="authcard"><div className="row"><div className="orb"/><div><div className="eyebrow">YOUR ACADEMIC SPACE</div><h1 className="heading">Research Hub</h1></div></div><p className="sub" style={{lineHeight:1.7,marginBottom:25}}>A thoughtful workspace for ideas, discoveries and research — across every discipline.</p><h2 className="cardtitle">{authMode==="in"?"Welcome back":"Create your research account"}</h2><div className="stack"><input className="field" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><input className="field" type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/><button className="btn" disabled={busy} onClick={authenticate}>{busy?"Please wait…":authMode==="in"?"Sign in":"Create account"}</button><button className="btn secondary" onClick={()=>setAuthMode(authMode==="in"?"up":"in")}>{authMode==="in"?"New here? Create an account":"Already registered? Sign in"}</button>{notice&&<div className="toast">{notice}</div>}</div><p className="tiny muted" style={{marginTop:22}}>Your projects and notes are private by default. Sign-in is handled securely by Supabase.</p></div></main>;
+  if(!session)return <main className={dark?"authwrap dark":"authwrap"}><div className="authcard"><div className="row"><div className="orb"/><div><div className="eyebrow">YOUR ACADEMIC SPACE</div><h1 className="heading">Research Hub</h1></div></div><p className="sub" style={{lineHeight:1.7,marginBottom:25}}>A thoughtful workspace for ideas, discoveries and research — across every discipline.</p><h2 className="cardtitle">{authMode==="in"?"Welcome back":"Create your research account"}</h2><div className="stack">{authMode==="up"&&<input className="field" type="text" placeholder="Choose a username" autoComplete="username" maxLength={24} value={username} onChange={e=>setUsername(e.target.value)} />}<input className="field" type="email" placeholder="Email address" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/><input className="field" type="password" placeholder="Password" autoComplete={authMode==="in"?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)}/><button className="btn" disabled={busy} onClick={authenticate}>{busy?"Please wait…":authMode==="in"?"Sign in":"Create account"}</button><button className="btn secondary" onClick={()=>setAuthMode(authMode==="in"?"up":"in")}>{authMode==="in"?"New here? Create an account":"Already registered? Sign in"}</button>{notice&&<div className="toast">{notice}</div>}</div><p className="tiny muted" style={{marginTop:22}}>Your projects and notes are private by default. Sign-in is handled securely by Supabase.</p></div></main>;
   return <div className={dark?"app dark":"app"}>
     <aside className="sidebar"><div className="brand"><div className="brandmark">R</div><div><h1>Research Hub</h1><small>THINK · DISCOVER · CREATE</small></div></div><div><div className="navlabel">WORKSPACE</div><nav className="nav">{nav.map(item=>{const Icon=item.icon;return <button key={item.name} className={section===item.name?"active":""} onClick={()=>{setSection(item.name);setMobileOpen(false);}}><Icon size={17}/><span>{item.name}</span></button>;})}</nav></div><div className="sidebottom"><div className="row"><div className="orb" style={{width:28,height:28}}/><div><b style={{color:"#fff"}}>Nori is here</b><div className="tiny">Your research companion</div></div></div><div style={{marginTop:18}}>© 2026 Research Hub</div></div></aside>
     <main className="main"><header className="topbar"><div><div className="eyebrow">RESEARCH HUB / {section.toUpperCase()}</div><h1 className="heading">{section==="Dashboard"?greeting+", researcher":title}</h1><div className="sub">{section==="Dashboard"?"A little progress, every day, adds up to discovery.":"Your ideas deserve a space to grow."}</div></div><div className="row"><button className="btn ghost" onClick={toggleTheme} title="Toggle theme">{dark?<Sun size={16}/>:<Moon size={16}/>}</button><div className="avatar">{(session.user.email||"R").slice(0,1).toUpperCase()}</div><button className="btn ghost" onClick={signOut} title="Sign out"><LogOut size={15}/></button></div></header>
