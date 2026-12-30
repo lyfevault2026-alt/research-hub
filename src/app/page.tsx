@@ -13,9 +13,9 @@ import {
 
 type Section = "Dashboard" | "Explore Research" | "My Library" | "Projects" | "Paper Writing Studio" | "Notes Studio" | "Daily Log" | "Tasks" | "Dictionary" | "Nori AI" | "PDF Research Reader" | "Collaborations" | "Settings";
 type Project = {id:string;title:string;description:string|null;discipline:string|null;visibility:string};
-type Note = {id:string;title:string;content:string;tags:string[];pinned:boolean};
+type Note = {id:string;title:string;content:string;tags:string[];pinned:boolean;project_id:string|null};
 type Task = {id:string;title:string;description:string|null;completed:boolean;due_at:string|null};
-type Paper = {id:string;title:string;content:unknown;discipline:string|null;template:string|null};
+type Paper = {id:string;title:string;content:unknown;discipline:string|null;template:string|null;project_id:string|null};
 
 const nav: {name:Section;icon:typeof Activity}[] = [
   {name:"Dashboard",icon:Activity},{name:"Explore Research",icon:Compass},{name:"My Library",icon:Library},
