@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronRight, FileText, Plus, Save, X } from "lucide-react";
 import ResearchEditor from "@/app/components/ResearchEditor";
 
-type Paper = {id:string;title:string;content:unknown;discipline:string|null;template:string|null};
+type Paper = {id:string;title:string;content:unknown;discipline:string|null;template:string|null;project_id:string|null};
 
 const formats = [
   {name:"Research Article (IMRaD)",description:"For empirical research with a clear method and results.",sections:["Abstract","Introduction","Research Question & Objectives","Methodology","Results","Discussion","Conclusion","References"]},
