@@ -38,7 +38,12 @@ export async function POST(req: Request) {
       ], max_tokens: 1500 })
     });
     const data = await response.json();
-    if (!response.ok) return Response.json({ error: data?.error?.message || data?.message || "AI Gateway returned " + response.status + "." }, { status: response.status });
+    if (!response.ok) {
+      const gatewayMessage = String(data?.error?.message || data?.message || "");
+      const billingIssue = response.status === 402 || /credit|billing|payment method|add a credit card/i.test(gatewayMessage);
+      if (billingIssue) return Response.json({ error: "Nori's AI service is not enabled for this deployment yet. The Research Hub project owner needs to configure an AI provider or enable AI Gateway billing. You do not need to enter payment details in this chat." }, { status: 503 });
+      return Response.json({ error: "Nori couldn't complete that request right now. Please try again shortly." }, { status: response.status >= 500 ? 503 : response.status });
+    }
     const text = data.choices?.[0]?.message?.content;
     if (!text) return Response.json({ error: "The research model returned an empty answer. Please try again." }, { status: 502 });
     return Response.json({ text });
